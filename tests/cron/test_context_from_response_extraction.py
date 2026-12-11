@@ -49,7 +49,10 @@ def _run_stub_job(monkeypatch, job, answer):
             pass
 
         def run_conversation(self, *args, **kwargs):
-            return {"final_response": answer, "completed": True, "failed": False}
+            # The stub stands in for a productive run (frame preservation is what's
+            # under test), so it carries the tool tally a real tool-using turn exports.
+            return {"final_response": answer, "completed": True, "failed": False,
+                    "tool_calls_attempted": 1}
 
     monkeypatch.setattr(run_agent, "AIAgent", Agent)
     monkeypatch.setattr("hermes_cli.runtime_provider.resolve_runtime_provider",

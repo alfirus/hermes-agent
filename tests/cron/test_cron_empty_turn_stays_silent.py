@@ -20,6 +20,9 @@ def test_empty_response_exhausted_turn_delivers_silence_not_a_failure_alert():
         "final_response": explainer, "failed": False, "completed": True, "model": "llama3",
         "turn_exit_reason": "empty_response_exhausted", "failure_reason": "empty_response",
         "failure_retryable": True, "messages": [], "api_calls": 3,
+        # The silence-suppression path is orthogonal to the zero-tool-ok rule: this fake
+        # represents a turn whose tools ran before the model went empty.
+        "tool_calls_attempted": 1,
     }
     assert _final_response_from_result(result, "job1", "Morning brief", _AIAgent) == ""
 

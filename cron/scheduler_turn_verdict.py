@@ -24,3 +24,25 @@ def refused_turn_error(result: dict, final_response: str) -> Optional[str]:
     logging.getLogger(__name__).info("Cron turn refused tools: %s", result.get("tool_calls_refused_names") or [])
     return ("Every tool call in this run was refused before it ran "
             "(by a plugin, guardrail, scope, terminal guard or approval policy); no work was done.")
+
+
+ZERO_TOOL_RUN_ERROR = (
+    "Cron agent run executed zero tool calls and the job does not opt out "
+    "via allow_zero_tools — booking failed/unverified (zero-tool-ok rule, t_8aae088b)")
+
+
+def zero_tool_run_error(result: dict, job: Optional[dict]) -> Optional[str]:
+    """Fail an agent run that executed zero tool calls (never ``ok``).
+
+    ``tool_calls_attempted`` is exported onto the result dict ONLY when non-zero
+    (``agent/turn_tool_tally.py``), so a falsy value positively means no tool ran.
+    Opt-outs: a job with ``allow_zero_tools`` (+ reviewed ``allow_zero_tools_reason``),
+    or a ``no_agent`` script job (belt-and-suspenders: those return before the verdict).
+    ``job`` may be None (unknown job) — that is a plain job with no opt-out, so it fails.
+    """
+    if result.get("tool_calls_attempted"):
+        return None
+    job = job or {}
+    if job.get("allow_zero_tools") or job.get("no_agent"):
+        return None
+    return ZERO_TOOL_RUN_ERROR

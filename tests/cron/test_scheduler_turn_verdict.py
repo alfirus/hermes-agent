@@ -34,7 +34,6 @@ def _tally(*outcomes):
     ([("terminal", False, True, json.dumps({"output": "", "exit_code": 1, "error": None}))], "done", False),
     ([("kanban_block", False, True, json.dumps({"status": "blocked", "ok": True}))], "done", False),
     ([("terminal", True, False, "no")], "[CRON_FAILURE]\nchild failed", False),
-    ([], "hello", False),
 ])
 def test_only_an_all_refused_turn_fails_the_run(outcomes, answer, refused):
     result = {**_tally(*outcomes), "final_response": answer}
@@ -43,6 +42,25 @@ def test_only_an_all_refused_turn_fails_the_run(outcomes, answer, refused):
             s._final_response_from_result(result, "job", "Job", MagicMock())
     else:
         assert s._final_response_from_result(result, "job", "Job", MagicMock()) == answer
+
+
+def test_a_text_only_turn_with_zero_tool_calls_fails_unless_opted_out():
+    """Zero-tool-ok rule (t_8aae088b): a text-only reply with no tool calls is booked
+    failed/unverified, never ok — the old ([], "hello") success case. Opt-outs pass."""
+    from cron.scheduler_turn_verdict import zero_tool_run_error
+
+    zero_tool = {"final_response": "hello"}
+    assert zero_tool_run_error(zero_tool, {}) is not None
+    with pytest.raises(RuntimeError, match="zero-tool-ok rule"):
+        s._final_response_from_result(dict(zero_tool), "job", "Job", MagicMock())
+    # Tools ran -> pass; reviewed opt-out -> pass; no_agent script job -> pass.
+    assert s._final_response_from_result(
+        {**zero_tool, "tool_calls_attempted": 1}, "job", "Job", MagicMock()) == "hello"
+    assert s._final_response_from_result(
+        dict(zero_tool), "job", "Job", MagicMock(),
+        {"id": "job", "allow_zero_tools": True, "allow_zero_tools_reason": "summary only"}) == "hello"
+    assert s._final_response_from_result(
+        dict(zero_tool), "job", "Job", MagicMock(), {"id": "job", "no_agent": True}) == "hello"
 
 
 def test_a_refused_run_keeps_its_token_usage_in_the_audit_row(tmp_path, monkeypatch, cron_owner):

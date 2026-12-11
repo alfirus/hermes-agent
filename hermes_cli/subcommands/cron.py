@@ -127,6 +127,13 @@ def build_cron_parser(subparsers, *, cmd_cron: Callable) -> None:
             "into its prompt, so it can dedupe against what was already "
             "reported and continue where the last run left off (scouts, "
             "monitors, incremental digests). First run is unchanged.")
+    cron_create.add_argument(
+        "--allow-zero-tools", dest="allow_zero_tools", action="store_true", default=None,
+        help="Reviewed opt-out from the zero-tool-ok rule: a zero-tool agent run succeeds "
+            "instead of booking failed/unverified. Requires --allow-zero-tools-reason.")
+    cron_create.add_argument(
+        "--allow-zero-tools-reason", dest="allow_zero_tools_reason",
+        help="Justification for --allow-zero-tools, stored on the job for review.")
 
     _flag(cron_create, "--paused", default=False,
         help="Create disabled in one write; resume to schedule, or explicitly run now.")
@@ -199,6 +206,17 @@ def build_cron_parser(subparsers, *, cmd_cron: Callable) -> None:
     cron_edit.add_argument("--grace-minutes", dest="grace_minutes",
         help="Catch-up window override in minutes (0-1440). 0 = never catch up. "
             "Pass empty string to restore the computed window.")
+    cron_edit.add_argument(
+        "--allow-zero-tools", dest="allow_zero_tools", action="store_true", default=None,
+        help="Opt this job out of the zero-tool-ok rule (a zero-tool run succeeds). "
+            "Requires --allow-zero-tools-reason.")
+    cron_edit.add_argument(
+        "--no-allow-zero-tools", dest="allow_zero_tools", action="store_false", default=None,
+        help="Re-enforce the zero-tool-ok rule on this job (a zero-tool run books failed).")
+    cron_edit.add_argument(
+        "--allow-zero-tools-reason", dest="allow_zero_tools_reason",
+        help="Justification for the opt-out. Pass empty string to clear "
+            "(clearing while opted out is refused).")
 
     # lifecycle actions
     cron_pause = cron_subparsers.add_parser("pause", help="Pause a scheduled job")
