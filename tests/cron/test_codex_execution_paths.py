@@ -141,7 +141,11 @@ def test_cron_run_job_codex_path_handles_internal_401_refresh(monkeypatch, tmp_p
     _Codex401ThenSuccessAgent.last_init = {}
 
     success, output, final_response, error = _run_owned_job(
-        {"id": "job-1", "name": "Codex Refresh Test", "prompt": "ping", "model": "gpt-5.3-codex"},
+        {"id": "job-1", "name": "Codex Refresh Test", "prompt": "ping", "model": "gpt-5.3-codex",
+         # The stub answers text-only by design (the 401 refresh is what's under test);
+         # the reviewed opt-out keeps this zero-tool run a success (t_8aae088b).
+         "allow_zero_tools": True,
+         "allow_zero_tools_reason": "codex 401-refresh path test: stub answers text-only"},
         tmp_path,
     )
 

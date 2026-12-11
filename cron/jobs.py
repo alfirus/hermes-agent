@@ -1665,6 +1665,33 @@ def _activate_job_record(job: dict[str, Any]) -> None:
     job.pop(SKIP_MISSED_ON_RESUME, None)
 
 
+def _normalize_allow_zero_tools(value: Any) -> bool:
+    """Strict opt-out flag for the zero-tool-ok rule. None/absent stays False; only a real
+    boolean True opts out — truthy strings like ``"false"`` must never silently allowlist."""
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return value
+    raise ValueError("allow_zero_tools must be a boolean.")
+
+
+def _normalize_allow_zero_tools_reason(value: Any) -> Optional[str]:
+    """Reviewed reason justifying ``allow_zero_tools``; blank/None clears to None."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("allow_zero_tools_reason must be a string.")
+    return value.strip() or None
+
+
+def _validate_zero_tool_opt_out(allow_zero_tools: Any, reason: Any) -> None:
+    """An opt-out without a recorded reason is a silent allowlist — refuse it before storing."""
+    if allow_zero_tools and not (str(reason or "").strip()):
+        raise ValueError(
+            "allow_zero_tools=True requires allow_zero_tools_reason "
+            "(a reviewed justification; the zero-tool-ok rule stays enforced otherwise).")
+
+
 def _normalize_workdir(workdir: Optional[str]) -> Optional[str]:
     """Workdir -> absolute path, or None when empty. ``~`` expands; relative paths are rejected
     (cron runs detached from any cwd); must be an existing dir now but is deliberately NOT
@@ -1738,6 +1765,8 @@ _CREATE_FIELD_NORMALIZERS: dict[str, Callable[[Any], Any]] = {
     "grace_minutes": jobs_time.normalize_grace_minutes,
     "catch_up": _normalize_catch_up,
     "wrap_response": normalize_wrap_response,
+    "allow_zero_tools": _normalize_allow_zero_tools,
+    "allow_zero_tools_reason": _normalize_allow_zero_tools_reason,
 }
 _UPDATE_FIELD_NORMALIZERS: dict[str, Callable[[Any], Any]] = {
     # [] is an explicit zero-tool allowlist and must survive the update path as [] too (#82010).
@@ -1753,6 +1782,8 @@ _UPDATE_FIELD_NORMALIZERS: dict[str, Callable[[Any], Any]] = {
     "grace_minutes": jobs_time.normalize_grace_minutes,
     "catch_up": _normalize_catch_up,
     "wrap_response": normalize_wrap_response,
+    "allow_zero_tools": _normalize_allow_zero_tools,
+    "allow_zero_tools_reason": _normalize_allow_zero_tools_reason,
 }
 
 
@@ -1808,6 +1839,8 @@ def create_job(
     timezone: Optional[str] = None,
     grace_minutes: Optional[int] = None,
     wrap_response: Optional[bool] = None,
+    allow_zero_tools: bool = False,
+    allow_zero_tools_reason: Optional[str] = None,
 ) -> dict[str, Any]:
     """Create a new cron job and return the stored record.
 
@@ -1846,6 +1879,7 @@ def create_job(
     normalized_reasoning_effort = _normalize_reasoning_effort(reasoning_effort)
 
     _validate_job_mode_invariants(f["monitor_script"], f["monitor_url"], f["no_agent"], f["script"])
+    _validate_zero_tool_opt_out(f["allow_zero_tools"], f["allow_zero_tools_reason"])
     validate_schedule_knobs(parsed_schedule, f["timezone"], f["grace_minutes"])
     prompt_text = _coerce_job_text(prompt).strip()
     if not prompt_text and not f["script"] and not normalized_skills:
@@ -1881,6 +1915,7 @@ def create_job(
         "monitor_url": f["monitor_url"],
         "monitor_state": None,
         "context_from": f["context_from"],
+        "allow_zero_tools": f["allow_zero_tools"],
         "schedule": parsed_schedule,
         "schedule_display": parsed_schedule.get("display", schedule),
         "repeat": {"times": repeat, "completed": 0},  # times None = forever
@@ -1912,6 +1947,7 @@ def create_job(
         ("failure_deliver", f["failure_deliver"]), ("interpreter", f["interpreter"]),
         ("timezone", f["timezone"]), ("grace_minutes", f["grace_minutes"]),
         ("catch_up", f["catch_up"]), ("wrap_response", f["wrap_response"]),
+        ("allow_zero_tools_reason", f["allow_zero_tools_reason"]),
     ):
         if value is not None:
             job[key] = value
@@ -2110,6 +2146,9 @@ def update_job(job_id: str, updates: dict[str, Any]) -> Optional[dict[str, Any]]
                 updated.get("monitor_url") or None,
                 bool(updated.get("no_agent")),
                 _normalize_job_optional_text(updated.get("script")))
+        if {"allow_zero_tools", "allow_zero_tools_reason"}.intersection(updates):
+            _validate_zero_tool_opt_out(
+                updated.get("allow_zero_tools"), updated.get("allow_zero_tools_reason"))
         if any(k in updates for k in _PAYLOAD_FIELDS) and job_payload_is_empty(updated):
             raise ValueError(EMPTY_PAYLOAD_ERROR)
         if {"timezone", "grace_minutes"}.intersection(updates):

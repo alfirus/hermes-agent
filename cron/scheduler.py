@@ -540,7 +540,7 @@ from cron.fire_claim_loss import adopt_worker_fire_claim, record_discarded_resul
 from cron.cancellation import (CancelRequest, _CancelEventLike, _CombinedCancelEvent, cancel_reason,
                                clear_cancel, finish_lost_execution,
                                run_job_unless_cancelled as _run_job_unless_cancelled)
-from cron.scheduler_turn_verdict import CRON_FAILURE_MARKER, _cron_failure_marker_error, refused_turn_error
+from cron.scheduler_turn_verdict import CRON_FAILURE_MARKER, _cron_failure_marker_error, refused_turn_error, zero_tool_run_error
 
 # Response marker that suppresses delivery (output is still saved locally for audit).
 SILENT_MARKER = "[SILENT]"
@@ -1968,7 +1968,7 @@ def _run_agent_with_watchdog(
     return result
 
 
-def _final_response_from_result(result: dict, job_id: str, job_name: str, AIAgent) -> str:
+def _final_response_from_result(result: dict, job_id: str, job_name: str, AIAgent, job: Optional[dict] = None) -> str:
     """Deliverable final response from a ``run_conversation`` result. Raises RuntimeError on
     `failed=True`/`completed=False`: the error text may sit in `final_response` and would otherwise
     be delivered as the reply with the job marked ok."""
@@ -1983,6 +1983,12 @@ def _final_response_from_result(result: dict, job_id: str, job_name: str, AIAgen
     if result.get("failed") is True or (result.get("completed") is False and not max_iteration_summary):
         raise RuntimeError(result.get("error") or final_response_text or "agent reported failure")
     if (err := refused_turn_error(result, result.get("final_response") or "")):
+        raise RuntimeError(err)
+    # Zero-tool-ok rule (t_8aae088b): an agent run that executed no tool calls is booked
+    # failed/unverified, never ok. Raises into run_job's except handler -> mark_job_run(False)
+    # -> last_status=error, failure_streak+1, incident row, failure delivery/page. A job opts
+    # out only via reviewed allow_zero_tools (+ reason); no_agent jobs return before the verdict.
+    if (err := zero_tool_run_error(result, job if job is not None else {"id": job_id, "name": job_name})):
         raise RuntimeError(err)
     if max_iteration_summary:
         logger.warning(
@@ -2476,7 +2482,7 @@ def run_job(
         result = _run_agent_with_watchdog(
             agent, prompt, job, job_id, job_name, scope.task_id, cancel_event,
             worker_state=_worker_state)
-        final_response = _final_response_from_result(result, job_id, job_name, AIAgent)
+        final_response = _final_response_from_result(result, job_id, job_name, AIAgent, job)
         if (setup.fallback_notice and final_response.strip() and not _is_cron_silence_response(final_response)
                 and _cron_failure_marker_error(final_response) is None):
             # Pre-agent provider switch (#74349) rides with the delivered report; silence and the
